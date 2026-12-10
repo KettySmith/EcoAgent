@@ -1,0 +1,580 @@
+{
+  "schema_version": 1,
+  "description": "经济公式工具选择与参数抽取评测；全部为合成数据，不依赖实时信息。",
+  "evaluation_notes": [
+    "问题不透露Python工具名；预期调用信息仅交给评测器，不能拼入智能体输入。",
+    "调用成功以tool_trace或日志tool_call_end中success=true为准；仅答案正确或模型生成tool_calls不代表实际执行。",
+    "比例参数使用小数；expected_metrics的百分比数值使用百分数，例如10.2表示10.2%。",
+    "expected_tool_calls是必须成功执行的调用，不禁止额外的合理调用；参数允许等价数值和字符串空格差异。",
+    "economy_tools已接入TOOLS及numerical白名单；实际模型是否选择正确工具仍需端到端评测。"
+  ],
+  "cases": [
+    {
+      "id": "ECO-001",
+      "topic": "财务比率",
+      "question": "某公司的流动资产为300万元、流动负债为150万元、总资产为1000万元、总负债为400万元、营业收入为800万元、净利润为80万元、股东权益为600万元。请计算流动比率、资产负债率、净资产收益率和销售净利率。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "financial_ratios_calculator",
+          "args": {
+            "current_assets": 300,
+            "current_liabilities": 150,
+            "total_assets": 1000,
+            "total_liabilities": 400,
+            "revenue": 800,
+            "net_profit": 80,
+            "equity": 600
+          }
+        }
+      ],
+      "expected_metrics": {
+        "流动比率": {
+          "value": 2,
+          "unit": "倍",
+          "absolute_tolerance": 0.005
+        },
+        "资产负债率": {
+          "value": 40,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        },
+        "ROE": {
+          "value": 13.33,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        },
+        "销售净利率": {
+          "value": 10,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-002",
+      "topic": "复利终值",
+      "question": "现在存入10000元，名义年利率为6%，每年复利一次，存满3年且不追加或取出本金。到期本息合计多少元？",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "time_value_calculator",
+          "args": {
+            "calculation_type": "future_value",
+            "principal": 10000,
+            "rate": 0.06,
+            "periods": 3,
+            "compounding": 1
+          }
+        }
+      ],
+      "expected_metrics": {
+        "复利终值": {
+          "value": 11910.16,
+          "unit": "元",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-003",
+      "topic": "复利现值",
+      "question": "希望2年后得到12100元，年贴现率为10%，每年复利一次。现在需要投入多少元？",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "time_value_calculator",
+          "args": {
+            "calculation_type": "present_value",
+            "principal": 12100,
+            "rate": 0.1,
+            "periods": 2,
+            "compounding": 1
+          }
+        }
+      ],
+      "expected_metrics": {
+        "现值": {
+          "value": 10000,
+          "unit": "元",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-004",
+      "topic": "泰勒规则",
+      "question": "假设中性实际利率为2%、当前通胀率为3%、目标通胀率为2%、产出缺口为正1%。按通胀偏离项和产出缺口项的系数均为0.5的泰勒规则，计算理论政策利率。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "taylor_rule_calc",
+          "args": {
+            "neutral_rate": 0.02,
+            "infl_now": 0.03,
+            "infl_target": 0.02,
+            "output_gap": 0.01
+          }
+        }
+      ],
+      "expected_metrics": {
+        "理论政策利率": {
+          "value": 6,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-005",
+      "topic": "奥肯定律",
+      "question": "当前失业率为7%，自然失业率为5%。假设失业率每高出自然失业率1个百分点，产出缺口为负2%，按这一奥肯定律关系计算产出缺口。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "okun_law_calc",
+          "args": {
+            "unemp_now": 0.07,
+            "unemp_natural": 0.05
+          }
+        }
+      ],
+      "expected_metrics": {
+        "GDP产出缺口": {
+          "value": -4,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-006",
+      "topic": "货币乘数",
+      "question": "现金与存款比率为20%，法定准备金率为10%，超额准备金率为5%。按完整货币乘数公式计算货币乘数。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "money_multiplier_calc",
+          "args": {
+            "c_ratio": 0.2,
+            "rd_ratio": 0.1,
+            "re_ratio": 0.05
+          }
+        }
+      ],
+      "expected_metrics": {
+        "货币乘数": {
+          "value": 3.4286,
+          "unit": "倍",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-007",
+      "topic": "HHI",
+      "question": "某市场四家企业的市场份额分别为40%、30%、20%、10%，已覆盖全部市场。请计算以0至10000为量纲的HHI指数，只报告指数数值。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "hhi_index_calc",
+          "args": {
+            "market_share_str": "0.4,0.3,0.2,0.1"
+          }
+        }
+      ],
+      "expected_metrics": {
+        "HHI": {
+          "value": 3000,
+          "unit": "指数点",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-008",
+      "topic": "债券定价",
+      "question": "一只债券面值1000元，剩余期限3年，每年年末付息50元，第三年年末同时偿还面值。各年的年贴现率均为5%，计算债券现价。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "bond_pricing",
+          "args": {
+            "coupon": 50,
+            "face_value": 1000,
+            "periods": 3,
+            "discount_rates": "0.05"
+          }
+        }
+      ],
+      "expected_metrics": {
+        "债券理论价格": {
+          "value": 1000,
+          "unit": "元",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-009",
+      "topic": "有效久期",
+      "question": "某债券当前价格100元，收益率上升0.5个百分点时价格降至98元，收益率下降0.5个百分点时价格升至102元。计算债券有效久期。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "bond_duration_calc",
+          "args": {
+            "price0": 100,
+            "price_up": 98,
+            "price_down": 102,
+            "dy": 0.005
+          }
+        }
+      ],
+      "expected_metrics": {
+        "有效久期": {
+          "value": 4,
+          "unit": "年",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-010",
+      "topic": "股利增长率",
+      "question": "某公司的净资产收益率为15%，分红率为40%。假设留存收益按同样的净资产收益率再投资，计算可持续股利增长率。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "dividend_growth_rate",
+          "args": {
+            "roe": 0.15,
+            "payout_ratio": 0.4
+          }
+        }
+      ],
+      "expected_metrics": {
+        "股利增长率": {
+          "value": 9,
+          "unit": "%",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-011",
+      "topic": "戈登增长模型",
+      "question": "某股票下一期每股股利预计为3元，此后股利永久按4%的年增长率增长，必要收益率为10%。使用戈登增长模型计算理论价格。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "gordon_growth_model",
+          "args": {
+            "required_return": 0.1,
+            "growth_rate": 0.04,
+            "d1": 3
+          }
+        }
+      ],
+      "expected_metrics": {
+        "股票理论价格": {
+          "value": 50,
+          "unit": "元",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-012",
+      "topic": "普通年金现值",
+      "question": "未来3年每年年末收到1000元，年贴现率为10%，首次收款在一年后。计算这笔普通年金现在的价值。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "annuity_present_value",
+          "args": {
+            "payment": 1000,
+            "rate": 0.1,
+            "periods": 3
+          }
+        }
+      ],
+      "expected_metrics": {
+        "年金现值": {
+          "value": 2486.85,
+          "unit": "元",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-013",
+      "topic": "实际年利率",
+      "question": "某产品名义年利率为12%，按月复利，每年计息12次。计算实际年利率EAR。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "effective_annual_rate",
+          "args": {
+            "apr": 0.12,
+            "compounding_periods": 12
+          }
+        }
+      ],
+      "expected_metrics": {
+        "实际年利率": {
+          "value": 12.6825,
+          "unit": "%",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-014",
+      "topic": "收益分布统计",
+      "question": "某资产在三种情景下的一期收益率分别为-10%、5%、20%，对应概率分别为20%、50%、30%。请计算期望收益率、收益率方差和标准差；方差使用小数收益率的平方表示。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "portfolio_return_variance",
+          "args": {
+            "returns_str": "-0.1,0.05,0.2",
+            "probabilities_str": "0.2,0.5,0.3"
+          }
+        }
+      ],
+      "expected_metrics": {
+        "期望收益": {
+          "value": 6.5,
+          "unit": "%",
+          "absolute_tolerance": 5e-05
+        },
+        "方差": {
+          "value": 0.011025,
+          "unit": "小数收益率平方",
+          "absolute_tolerance": 5e-07
+        },
+        "标准差": {
+          "value": 10.5,
+          "unit": "%",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-015",
+      "topic": "CAPM",
+      "question": "无风险年利率为3%，市场预期年收益率为9%，某股票的贝塔系数为1.2。根据CAPM计算该股票的必要年收益率。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "capm_model_tool",
+          "args": {
+            "rf": 0.03,
+            "beta": 1.2,
+            "rm": 0.09
+          }
+        }
+      ],
+      "expected_metrics": {
+        "个股必要收益率": {
+          "value": 10.2,
+          "unit": "%",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-016",
+      "topic": "贝塔系数",
+      "question": "在同一收益率口径和观察期间内，某股票收益率与市场收益率的协方差为0.018，市场收益率方差为0.012。计算股票贝塔系数。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "beta_coefficient_tool",
+          "args": {
+            "cov_im": 0.018,
+            "var_m": 0.012
+          }
+        }
+      ],
+      "expected_metrics": {
+        "贝塔系数": {
+          "value": 1.5,
+          "unit": "无量纲",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-017",
+      "topic": "WACC",
+      "question": "某公司债务资本权重为40%，权益资本权重为60%，税前债务成本为5%，权益资本成本为10%，所得税率为25%。计算考虑债务税盾后的加权平均资本成本。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "wacc_calc_tool",
+          "args": {
+            "wd": 0.4,
+            "rd": 0.05,
+            "tax": 0.25,
+            "we": 0.6,
+            "re": 0.1
+          }
+        }
+      ],
+      "expected_metrics": {
+        "WACC": {
+          "value": 7.5,
+          "unit": "%",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-018",
+      "topic": "GDP增长率",
+      "question": "某地区上年GDP为10000亿元，本年GDP为10800亿元，两个数值采用相同价格口径。计算本年GDP相对上年的增长率。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "gdp_growth_calc",
+          "args": {
+            "gdp_current": 10800,
+            "gdp_previous": 10000
+          }
+        }
+      ],
+      "expected_metrics": {
+        "GDP增长率": {
+          "value": 8,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-019",
+      "topic": "杜邦分析",
+      "question": "某公司净利润为120万元，营业收入为1000万元，总资产为800万元，股东权益为400万元。请用三因素杜邦分析计算销售净利率、总资产周转率、权益乘数和净资产收益率。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "dupont_analysis_calc",
+          "args": {
+            "net_profit": 120,
+            "revenue": 1000,
+            "total_assets": 800,
+            "equity": 400
+          }
+        }
+      ],
+      "expected_metrics": {
+        "销售净利率": {
+          "value": 12,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        },
+        "总资产周转率": {
+          "value": 1.25,
+          "unit": "次",
+          "absolute_tolerance": 5e-05
+        },
+        "权益乘数": {
+          "value": 2,
+          "unit": "倍",
+          "absolute_tolerance": 0.005
+        },
+        "ROE": {
+          "value": 30,
+          "unit": "%",
+          "absolute_tolerance": 0.005
+        }
+      },
+      "requires_external_retrieval": false
+    },
+    {
+      "id": "ECO-020",
+      "topic": "远期汇率",
+      "question": "即期汇率为每单位外币兑换7.2单位本币，本币年利率为3%，外币年利率为5%，期限为0.5年。采用单利利率平价关系，计算同一报价方向的远期汇率。",
+      "retrieved_docs": "",
+      "retrieved_tables": "",
+      "expected_route": "Numerical",
+      "expected_tool_calls": [
+        {
+          "name": "forward_exchange_rate_calc",
+          "args": {
+            "spot_rate": 7.2,
+            "domestic_rate": 0.03,
+            "foreign_rate": 0.05,
+            "time": 0.5
+          }
+        }
+      ],
+      "expected_metrics": {
+        "远期汇率": {
+          "value": 7.1298,
+          "unit": "本币/外币",
+          "absolute_tolerance": 5e-05
+        }
+      },
+      "requires_external_retrieval": false
+    }
+  ]
+}

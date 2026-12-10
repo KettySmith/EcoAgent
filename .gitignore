@@ -41,3 +41,11 @@ htmlcov/
 # Local RAG models and vector databases
 /src/eco_agent/rag/rag_model/
 /src/eco_agent/rag/rag_db/
+
+# Local inference logs
+/logs/
+
+# Local batch evaluation outputs
+/eval_results/
+
+/eval/results/
