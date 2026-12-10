@@ -26,6 +26,7 @@ from langchain_core.messages import HumanMessage
 from tqdm.asyncio import tqdm as tqdm_async
 
 from eco_agent.nodes.numerical_node import numerical_node
+from eco_agent.nodes.answer_node import answer_node
 from eco_agent.context import Context
 from eco_agent.state import State
 from eco_agent.utils import QueryExecutor
@@ -241,11 +242,13 @@ def compare_answers(
 # ============================================================
 
 def build_eval_graph():
-    """构建最小化评测图: START → numerical_node → END."""
+    """构建评测图: START → numerical_node → answer_node → END."""
     builder = StateGraph(State, context_schema=Context)
     builder.add_node("numerical_node", numerical_node)
     builder.add_edge(START, "numerical_node")
-    builder.add_edge("numerical_node", END)
+    builder.add_node("answer_node", answer_node)
+    builder.add_edge("numerical_node", "answer_node")
+    builder.add_edge("answer_node", END)
     return builder.compile(name="Table Eval Graph")
 
 
@@ -308,6 +311,8 @@ async def evaluate_single_item(
         "question": question,
         "retrieved_docs": "",
         "retrieved_tables": md_table,
+        "table_source": "sql_table",
+        "table_name": table_name,
         "messages": [HumanMessage(content=question)],
     }
 

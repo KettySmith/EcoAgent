@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import List
@@ -15,10 +16,11 @@ from typing import List
 from langchain_core.tools import tool
 from langgraph.runtime import get_runtime
 
+from eco_agent.numerical_runtime import invoke_model, structured_result
+
 from eco_agent.context import Context
 from eco_agent.prompts import SQL_GENERATION_PROMPT
 from eco_agent.utils import load_chat_model, QueryExecutor
-from eco_agent.state import State
 
 
 # 旧版SQL相关节点
@@ -144,6 +146,7 @@ from eco_agent.state import State
 # ============================================================
 
 @tool
+@structured_result
 async def generate_sql(
     question: str,
     table_info: str,
@@ -164,7 +167,7 @@ async def generate_sql(
         sql_error:  上一次 SQL 执行的错误信息（重试时传入，首次为空）
     """
     runtime = get_runtime(Context)
-    model = load_chat_model(runtime.context.model)
+    model = load_chat_model(runtime.context.model, max_retries=0)
 
     prompt = SQL_GENERATION_PROMPT.format(
         question=question,
@@ -173,7 +176,7 @@ async def generate_sql(
         sql_error=sql_error,
     )
 
-    response = await model.ainvoke(prompt)
+    response = await invoke_model(model, prompt, purpose="sql_generation")
     sql = response.content.strip()
     sql = re.sub(r"```sql", "", sql)
     sql = re.sub(r"```", "", sql).strip()
@@ -193,6 +196,7 @@ _FORBIDDEN_SQL_KEYWORDS = [
 
 
 @tool
+@structured_result
 async def execute_sql(sql_query: str) -> str:
     """执行 MySQL SELECT 查询，返回 Markdown 表格格式的结果。
 
@@ -212,18 +216,23 @@ async def execute_sql(sql_query: str) -> str:
             }, ensure_ascii=False)
 
     # ---------- 执行 ----------
-    executor = QueryExecutor()
+    def query():
+        executor = QueryExecutor()
+        try:
+            headers, results = executor.execute_sql(sql_query, raise_errors=True)
+            markdown = executor.table_to_markdown(headers, results)
+            return headers, results, markdown
+        finally:
+            executor.close()
+
     try:
-        headers, results = executor.execute_sql(sql_query)
+        headers, results, markdown = await asyncio.to_thread(query)
 
         if headers is None:
             return json.dumps({
                 "success": False,
                 "error": "SQL 执行失败：未返回列头信息，请检查 SQL 语法。"
             }, ensure_ascii=False)
-
-        # 结果转为 Markdown 表格（LLM 更易读）
-        markdown = executor.table_to_markdown(headers, results)
 
         return json.dumps({
             "success": True,
@@ -237,8 +246,26 @@ async def execute_sql(sql_query: str) -> str:
             "success": False,
             "error": str(e)
         }, ensure_ascii=False)
-    finally:
-        executor.close()
+
+
+@tool
+@structured_result
+async def get_table_info(table_name: str = "") -> str:
+    """列出真实 MySQL 表名，或获取指定表的准确列结构；不返回业务数据。"""
+    def query():
+        executor = QueryExecutor()
+        try:
+            if not table_name:
+                _, rows = executor.execute_sql("SHOW TABLES", raise_errors=True)
+                return {"success": True, "tables": [row[0] for row in rows]}
+            # Quote as a single identifier; do not interpolate unescaped names.
+            quoted = table_name.replace("`", "``")
+            _, rows = executor.execute_sql(f"SHOW COLUMNS FROM `{quoted}`", raise_errors=True)
+            return {"success": True, "table_name": table_name,
+                    "columns": [{"name": row[0], "type": row[1]} for row in rows]}
+        finally:
+            executor.close()
+    return json.dumps(await asyncio.to_thread(query), ensure_ascii=False)
 
 
 # ============================================================
@@ -246,6 +273,7 @@ async def execute_sql(sql_query: str) -> str:
 # ============================================================
 
 SQL_TOOLS: List = [
+    get_table_info,
     generate_sql,
     execute_sql,
 ]

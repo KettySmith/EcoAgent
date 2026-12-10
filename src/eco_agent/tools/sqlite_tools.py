@@ -17,10 +17,15 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import time
+from contextvars import ContextVar
+from functools import wraps
 from typing import Any, Dict, List, Optional, Tuple
 
 from langchain_core.tools import tool
 from langgraph.runtime import get_runtime
+
+from eco_agent.numerical_runtime import ACTIVE_BUDGET, invoke_model, structured_result
 
 from eco_agent.context import Context
 from eco_agent.prompts import SQLITE_GENERATION_PROMPT
@@ -268,13 +273,22 @@ class TempTableManager:
             return None, None
 
         conn = info["conn"]
+        budget = ACTIVE_BUDGET.get()
+        timeout = min(budget.remaining(), budget.policy.tool_timeout_seconds) if budget else 30
+        deadline = time.monotonic() + timeout
+        # SQLite work runs synchronously; asyncio.timeout alone cannot interrupt it.
+        conn.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
         try:
             cur = conn.execute(sql)
             headers = [desc[0] for desc in cur.description] if cur.description else []
             rows = cur.fetchall()
             return headers, rows
         except sqlite3.Error as e:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("SQLite query timed out") from e
             raise e
+        finally:
+            conn.set_progress_handler(None, 0)
 
     def has_table(self, table_name: str) -> bool:
         return table_name in self._tables
@@ -300,6 +314,25 @@ class TempTableManager:
 
 # 模块级单例
 _temp_manager = TempTableManager()
+_scoped_manager: ContextVar[TempTableManager | None] = ContextVar("numerical_sqlite_tables", default=None)
+
+
+def _get_temp_manager() -> TempTableManager:
+    return _scoped_manager.get() or _temp_manager
+
+
+def isolated_temp_tables(function):
+    """Keep one inference's schema inspection and recovery isolated from others."""
+    @wraps(function)
+    async def wrapped(*args, **kwargs):
+        manager = TempTableManager()
+        token = _scoped_manager.set(manager)
+        try:
+            return await function(*args, **kwargs)
+        finally:
+            manager.close_all()
+            _scoped_manager.reset(token)
+    return wrapped
 
 
 # ============================================================
@@ -307,6 +340,7 @@ _temp_manager = TempTableManager()
 # ============================================================
 
 @tool
+@structured_result
 async def create_table_from_markdown(markdown_table: str, table_name: str = "") -> str:
     """将 Markdown 表格字符串解析并加载到 SQLite 内存数据库，创建一个临时表。
 
@@ -323,7 +357,7 @@ async def create_table_from_markdown(markdown_table: str, table_name: str = "") 
     Returns:
         JSON，包含表名、列信息、行数，后续执行 SQL 时需要用到表名
     """
-    return _temp_manager.create_table(markdown_table, table_name)
+    return _get_temp_manager().create_table(markdown_table, table_name)
 
 
 # ============================================================
@@ -331,6 +365,7 @@ async def create_table_from_markdown(markdown_table: str, table_name: str = "") 
 # ============================================================
 
 @tool
+@structured_result
 async def generate_sqlite_sql(
     question: str,
     table_info: str,
@@ -355,7 +390,7 @@ async def generate_sqlite_sql(
         纯 SQL 语句字符串
     """
     runtime = get_runtime(Context)
-    model = load_chat_model(runtime.context.model)
+    model = load_chat_model(runtime.context.model, max_retries=0)
 
     prompt = SQLITE_GENERATION_PROMPT.format(
         question=question,
@@ -364,7 +399,7 @@ async def generate_sqlite_sql(
         sql_error=sql_error,
     )
 
-    response = await model.ainvoke(prompt)
+    response = await invoke_model(model, prompt, purpose="sql_generation")
     sql = response.content.strip()
     sql = re.sub(r"```sql", "", sql)
     sql = re.sub(r"```", "", sql).strip()
@@ -404,6 +439,7 @@ def _table_to_markdown(headers: List[str], rows: List[tuple], max_rows: int = 50
 
 
 @tool
+@structured_result
 async def execute_sqlite(sql_query: str, table_name: str = "") -> str:
     """在已创建的 SQLite 内存临时表上执行 SELECT 查询。
 
@@ -446,8 +482,8 @@ async def execute_sqlite(sql_query: str, table_name: str = "") -> str:
                 "error": "无法从 SQL 中自动识别表名，请显式指定 table_name 参数。"
             }, ensure_ascii=False)
 
-    if not _temp_manager.has_table(target_table):
-        available = list(_temp_manager._tables.keys())
+    if not _get_temp_manager().has_table(target_table):
+        available = list(_get_temp_manager()._tables.keys())
         return json.dumps({
             "success": False,
             "error": f"表 '{target_table}' 不存在。当前可用的表: {available}。请先调用 create_table_from_markdown 创建表。"
@@ -455,7 +491,7 @@ async def execute_sqlite(sql_query: str, table_name: str = "") -> str:
 
     # ---------- 执行 ----------
     try:
-        headers, rows = _temp_manager.execute(target_table, sql_query)
+        headers, rows = _get_temp_manager().execute(target_table, sql_query)
 
         if headers is None:
             return json.dumps({
@@ -484,6 +520,7 @@ async def execute_sqlite(sql_query: str, table_name: str = "") -> str:
 # ============================================================
 
 @tool
+@structured_result
 async def get_temp_table_info(table_name: str = "") -> str:
     """查看已创建的 SQLite 内存临时表的结构信息。
 
@@ -495,7 +532,7 @@ async def get_temp_table_info(table_name: str = "") -> str:
         table_name: 表名。如果为空，则列出所有已创建的表名。
     """
     if not table_name:
-        all_tables = list(_temp_manager._tables.keys())
+        all_tables = list(_get_temp_manager()._tables.keys())
         if not all_tables:
             return json.dumps({
                 "success": True,
@@ -508,9 +545,9 @@ async def get_temp_table_info(table_name: str = "") -> str:
             "message": f"共 {len(all_tables)} 个可用表。"
         }, ensure_ascii=False)
 
-    schema = _temp_manager.get_table_schema(table_name)
+    schema = _get_temp_manager().get_table_schema(table_name)
     if schema is None:
-        available = list(_temp_manager._tables.keys())
+        available = list(_get_temp_manager()._tables.keys())
         return json.dumps({
             "success": False,
             "error": f"表 '{table_name}' 不存在。当前可用的表: {available}"

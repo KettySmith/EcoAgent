@@ -22,6 +22,8 @@ from eco_agent.nodes.rag_node import rag_node
 from eco_agent.nodes.router_node import router_node
 from eco_agent.nodes.cot_node import cot_node
 from eco_agent.nodes.numerical_node import numerical_node
+from eco_agent.nodes.answer_node import answer_node
+from eco_agent.nodes.supplemental_retrieval import supplemental_retrieval, branch_next, retrieval_next
 SQL_RETRY_LIMIT=1
 TOOL_RETRY_LIMIT=1
 
@@ -88,117 +90,74 @@ async def plan_node(state: State, runtime: Runtime[Context]):
     
 
 
-### 验证节点
-async def verify_node(state: State, runtime: Runtime[Context]):
+# ### 验证节点
+# async def verify_node(state: State, runtime: Runtime[Context]):
 
 
-    # 1. SQL失败处理
-    if not state.get("sql_success") and state["sql_retry_count"] > SQL_RETRY_LIMIT:
-        return {
-            "verify": "answer"
-        }
-    # 避免无需sql，success默认为true
-    if (not state.get("sql_success") or len(state.get("sql_result", [])) == 0) and state["sql_retry_count"] <= SQL_RETRY_LIMIT:
-        return {
-            "verify": "retry_sql",
-            "sql_retry_count": state["sql_retry_count"] + 1
-        }
+#     # 1. SQL失败处理
+#     if not state.get("sql_success") and state["sql_retry_count"] > SQL_RETRY_LIMIT:
+#         return {
+#             "verify": "answer"
+#         }
+#     # 避免无需sql，success默认为true
+#     if (not state.get("sql_success") or len(state.get("sql_result", [])) == 0) and state["sql_retry_count"] <= SQL_RETRY_LIMIT:
+#         return {
+#             "verify": "retry_sql",
+#             "sql_retry_count": state["sql_retry_count"] + 1
+#         }
     
-    # 2. Tool失败处理
-    tool_result = ""
-    tool_data={}
-    last_msg = state["messages"][-1]
-    if isinstance(last_msg, ToolMessage):
-        tool_result = last_msg.content
-        try:
-            tool_data = json.loads(tool_result)
+#     # 2. Tool失败处理
+#     tool_result = ""
+#     tool_data={}
+#     last_msg = state["messages"][-1]
+#     if isinstance(last_msg, ToolMessage):
+#         tool_result = last_msg.content
+#         try:
+#             tool_data = json.loads(tool_result)
 
-            # tool调用失败
-            if not tool_data.get("success", False):
+#             # tool调用失败
+#             if not tool_data.get("success", False):
 
-                # 超过重试次数
-                if state.get("tool_retry_count", 0) > TOOL_RETRY_LIMIT:
-                    return {
-                        "verify": "answer"
-                    }
+#                 # 超过重试次数
+#                 if state.get("tool_retry_count", 0) > TOOL_RETRY_LIMIT:
+#                     return {
+#                         "verify": "answer"
+#                     }
 
-                # 继续重试tool
-                return {
-                    "verify": "tool",
-                    "tool_retry_count":
-                        state.get("tool_retry_count", 0) + 1
-                }
+#                 # 继续重试tool
+#                 return {
+#                     "verify": "tool",
+#                     "tool_retry_count":
+#                         state.get("tool_retry_count", 0) + 1
+#                 }
 
-        except Exception:
-            # tool返回不是合法json
-            return {
-                "verify": "answer"
-            }
+#         except Exception:
+#             # tool返回不是合法json
+#             return {
+#                 "verify": "answer"
+#             }
 
     
     
 
-    model = load_chat_model(runtime.context.model)
+#     model = load_chat_model(runtime.context.model)
 
-    prompt = VERIFY_PROMPT.format(
-        question=state["question"],
-        sql_result=state.get("sql_result", []),
-        tool_result=tool_data.get("result", "")
-        )
+#     prompt = VERIFY_PROMPT.format(
+#         question=state["question"],
+#         sql_result=state.get("sql_result", []),
+#         tool_result=tool_data.get("result", "")
+#         )
 
-    response = await model.ainvoke(prompt)
+#     response = await model.ainvoke(prompt)
 
-    if not isinstance(response, AIMessage):
-        raise ValueError("router output must be AIMessage")
-    text = response.content
-    json_text = re.search(r"\{.*\}", text, re.S).group()
-    data = json.loads(json_text)
-    return {
-        "verify": data["router"]
-    }
-
-async def answer_node(state: State, runtime: Runtime[Context]):
-
-    model = load_chat_model(runtime.context.model)
-
-
-    question = state["question"]
-    sql_result = state.get("sql_result", [])
-    sql_headers = state.get("sql_headers", [])
-
-    context = f"""
-用户问题：
-{question}
-
-SQL表头：
-{sql_headers}
-
-SQL结果：
-{sql_result}
-
-回答：
-"""
-    
-    # Tool结果
-    tool_result = ""
-    last_msg = state["messages"][-1]
-
-    if isinstance(last_msg, ToolMessage):
-        tool_result = last_msg.content
-
-    context += f"\nTool执行结果：\n{tool_result}\n"
-    # if hasattr(state, "query_plan"):
-    #     context += f"QueryPlan：{state.get('query_plan', [])}\n"
-
-
-    response = await model.ainvoke([
-        {"role": "system", "content": runtime.context.system_prompt},
-        {"role": "user", "content": context}
-        
-    ])
-
-    return {"messages": [response]}
-
+#     if not isinstance(response, AIMessage):
+#         raise ValueError("router output must be AIMessage")
+#     text = response.content
+#     json_text = re.search(r"\{.*\}", text, re.S).group()
+#     data = json.loads(json_text)
+#     return {
+#         "verify": data["router"]
+#     }
 
 ## Build the graph
 builder = StateGraph(State,context_schema=Context)
@@ -244,7 +203,7 @@ def verify_output(state: State):
     else:
         return "answer_node"
 
-# origin
+
 builder.add_node("rag_node", rag_node)
 builder.add_node("router_node", router_node)
 builder.add_conditional_edges(
@@ -255,26 +214,25 @@ builder.add_node("cot_node", cot_node)
 builder.add_node("numerical_node", numerical_node)
 
 # builder.add_node("verify_node",  verify_node)
-# builder.add_node("tool_node", ToolNode(TOOLS))
-# builder.add_node("answer_node", answer_node)
+builder.add_node("answer_node", answer_node)
 
 builder.add_edge(START, "rag_node")
 builder.add_edge("rag_node", "router_node")
-builder.add_edge("cot_node", END)
-builder.add_edge("numerical_node", END)
+builder.add_node("supplemental_retrieval", supplemental_retrieval)
+for branch in ("cot_node", "numerical_node"):
+    builder.add_conditional_edges(branch, branch_next, ["supplemental_retrieval", "answer_node"])
+builder.add_conditional_edges("supplemental_retrieval", retrieval_next,
+                              ["cot_node", "numerical_node", "answer_node"])
+builder.add_edge("answer_node", END)
 
 
 
 
-# builder.add_edge("sql_generate_node", "sql_exec_node")
-# builder.add_edge("sql_exec_node", "verify_node")
-# builder.add_edge("tool_node", "verify_node")
+
 # builder.add_conditional_edges(
 #     "verify_node",
 #     verify_output
 # )
-# builder.add_edge("answer_node", END)
-
 
 
 #table numerical_node test

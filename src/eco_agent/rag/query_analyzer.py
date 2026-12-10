@@ -2,6 +2,7 @@ import json
 import re
 from eco_agent.prompts import ANALYZER_PROMPT
 from eco_agent.utils import load_chat_model
+from eco_agent.inference_logging import invoke_logged_model
 
 class QueryAnalyzer:
     def __init__(self,  model_name: str):
@@ -17,7 +18,7 @@ class QueryAnalyzer:
             question=question
         )
 
-        response = await self.model.ainvoke(prompt)
+        response = await invoke_logged_model(self.model, prompt, purpose="query_analysis")
         content = response.content
         output = self.parse_output(content)
 

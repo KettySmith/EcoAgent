@@ -47,6 +47,9 @@ class QueryPlan:
 
 class State(InputState):
 
+    inference_run_id: str
+    inference_log: Dict[str, Any]
+
     question: str
     table: str
     table_name: str
@@ -66,6 +69,15 @@ class State(InputState):
     retrieved_docs: str #List[Any]
 
 
+
+    retrieval_rounds: int
+    retrieval_history: List[Dict[str, Any]]
+    retrieval_items: List[Dict[str, Any]]
+    retrieval_stop_reason: str
+    cot_validation: List[Dict[str, Any]]
+    cot_retry_stats: Dict[str, int]
+    cot_elapsed_seconds: float
+    numerical_elapsed_seconds: float
 
     # schema linking
     matched_columns: Dict[str, str]
@@ -95,6 +107,10 @@ class State(InputState):
     # Tool execution
     tool_retry_count: int
     tool_trace: List[Dict[str, Any]]
+    numerical_status: str
+    numerical_retry_stats: Dict[str, int]
+    numerical_evidence: List[Dict[str, Any]]
+    numerical_validation: List[Dict[str, Any]]
 
     # Verify
     verify: str
@@ -109,6 +125,13 @@ class State(InputState):
     calculation_result: str
 
     # Final
+    # Branch output; final_answer on branch updates is retained for old callers.
+    reasoning_result: Dict[str, Any]
+    answer_status: str
+    answer_draft: str
+    answer_basis: str
+    answer_origin: str
+    answer_polish: Dict[str, Any]
     answer: str
     final_answer: str
 

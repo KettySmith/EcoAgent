@@ -23,29 +23,35 @@ def get_message_text(msg: BaseMessage) -> str:
         return "".join(txts).strip()
 
 
-def load_chat_model(fully_specified_name: str) -> BaseChatModel:
+def load_chat_model(fully_specified_name: str, *, max_retries: int | None = None) -> BaseChatModel:
     """Load a chat model from a fully specified name.
 
     Args:
         fully_specified_name (str): String in the format 'provider/model'.
         All providers use OpenAI-compatible API (ChatOpenAI).
+        max_retries: Optional SDK retry limit; numerical inference owns its retries.
     """
     _provider, model = fully_specified_name.split("/", maxsplit=1)
     return ChatOpenAI(
         model=model,
         api_key=os.environ.get("OPENAI_API_KEY"),
         base_url=os.environ.get("OPENAI_BASE_URL"),
+        **({"max_retries": max_retries} if max_retries is not None else {}),
     )
 
 
 
 class QueryExecutor:
-    def __init__(self, host='10.10.1.205', database='test_db_refactored', user='root', password='123456', port=4406):
+    def __init__(self, host='10.10.1.205', database='test_db_refactored', user='root', password='123456', port=4406,
+                 connect_timeout=10, read_timeout=20, write_timeout=20):
         self.host = host
         self.database = database
         self.user = user
         self.password = password
         self.port = port
+        self.connect_timeout = connect_timeout
+        self.read_timeout = read_timeout
+        self.write_timeout = write_timeout
         self.conn = None
         self.cur = None
 
@@ -60,7 +66,10 @@ class QueryExecutor:
                 user=self.user,
                 password=self.password,
                 port=self.port,
-                charset="utf8mb4"
+                charset="utf8mb4",
+                connect_timeout=self.connect_timeout,
+                read_timeout=self.read_timeout,
+                write_timeout=self.write_timeout,
             )
 
             self.cur = self.conn.cursor()
@@ -69,7 +78,7 @@ class QueryExecutor:
             print(f"Database connection error: {e}")
             raise
 
-    def execute_sql(self, sql_statement):
+    def execute_sql(self, sql_statement, *, raise_errors=False):
 
         if not self.conn or not self.cur:
             self.connect()
@@ -86,6 +95,8 @@ class QueryExecutor:
             return headers, result
 
         except Exception as e:
+            if raise_errors:
+                raise
             print(f"Error executing SQL statement: {e}")
 
             return None, None

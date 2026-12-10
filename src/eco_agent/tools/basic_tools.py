@@ -11,6 +11,8 @@ from typing import Any, Callable, List
 
 from langchain_core.tools import tool
 
+from eco_agent.numerical_runtime import error_info, failure, structured_result
+
 
 # Only the AST nodes listed here can be evaluated.  In particular, names, function
 # calls, attributes and subscripts are deliberately not supported.
@@ -113,10 +115,11 @@ def _success(**values: Any) -> str:
 
 
 def _failure(error: Exception) -> str:
-    return json.dumps({"success": False, "error": str(error)}, ensure_ascii=False)
+    return json.dumps(failure(error_info("INVALID_ARGUMENTS", str(error), "repair", "fix_arguments")), ensure_ascii=False)
 
 
 @tool
+@structured_result
 def calculate(expression: str) -> str:
     """安全地计算基础算术表达式或数值比较表达式。
 
@@ -137,6 +140,7 @@ def calculate(expression: str) -> str:
 
 
 @tool
+@structured_result
 def calculate_ratio(value: float, reference: float) -> str:
     """计算一个数值相对于基准值的比率，即 ``value / reference``。
 
@@ -154,6 +158,7 @@ def calculate_ratio(value: float, reference: float) -> str:
 
 
 @tool
+@structured_result
 def calculate_percentage(part: float, total: float) -> str:
     """计算部分数值 ``part`` 占总数 ``total`` 的百分比。
 
@@ -173,6 +178,7 @@ def calculate_percentage(part: float, total: float) -> str:
 
 
 @tool
+@structured_result
 def calculate_percentage_change(old_value: float, new_value: float) -> str:
     """计算数值从旧值变化到新值时的百分比增长率或下降率。
 
